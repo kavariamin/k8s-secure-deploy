@@ -9,6 +9,10 @@ RUN /venv/bin/pip install --no-cache-dir -r requirements.txt
 # ---- runtime stage: minimal, non-root, no build tools ----
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
+# Pull in OS security patches released after the base image was built (Trivy gate fails otherwise)
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /venv /venv
 COPY app/ /srv/app/
