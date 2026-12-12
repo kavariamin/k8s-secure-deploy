@@ -1,6 +1,7 @@
 .git
 .github
 tests
+pytest.ini
 chart
 *.md
 __pycache__

@@ -33,7 +33,7 @@ jobs:
           helm template demo chart/notes-api --set ingress.enabled=true > rendered.yaml
           ./kubeconform -strict -summary rendered.yaml namespace.yaml
       - name: Scan chart and Dockerfile for misconfigurations
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
@@ -53,7 +53,7 @@ jobs:
       - name: Build image
         run: docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
       - name: Scan image for vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}:${{ github.sha }}
           severity: HIGH,CRITICAL
