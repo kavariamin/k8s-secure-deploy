@@ -1,0 +1,34 @@
+image:
+  repository: ghcr.io/kavariamin/k8s-secure-deploy
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits:   { cpu: 250m, memory: 128Mi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+service:
+  port: 80
+
+ingress:
+  enabled: false
+  className: nginx
+  host: notes.example.com
+  tls: true
+
+networkPolicy:
+  enabled: true
+  # namespace label of the ingress controller allowed to reach the pods
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+
+env:
+  LOG_LEVEL: INFO

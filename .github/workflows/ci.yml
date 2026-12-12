@@ -1,0 +1,79 @@
+name: CI/CD
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r app/requirements.txt pytest httpx
+      - run: pytest -v
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Helm lint
+        run: helm lint chart/notes-api --strict
+      - name: Validate rendered manifests against the Kubernetes schema
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
+          helm template demo chart/notes-api --set ingress.enabled=true > rendered.yaml
+          ./kubeconform -strict -summary rendered.yaml namespace.yaml
+      - name: Scan chart and Dockerfile for misconfigurations
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  image:
+    needs: [test, manifests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lower-case image name (GHCR requirement)
+        run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
+      - name: Build image
+        run: docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Smoke test on a throwaway kind cluster
+        run: |
+          curl -sSLo kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64 && chmod +x kind
+          ./kind create cluster --wait 90s
+          ./kind load docker-image $IMAGE:${{ github.sha }}
+          kubectl apply -f namespace.yaml
+          helm install demo chart/notes-api -n notes --wait --timeout 120s \
+            --set image.repository=$IMAGE --set image.tag=${{ github.sha }} --set image.pullPolicy=Never
+          kubectl -n notes port-forward svc/demo 8080:80 &
+          sleep 3
+          curl -fsS localhost:8080/healthz
+          curl -fsS -X POST localhost:8080/api/notes -H 'content-type: application/json' -d '{"title":"ci"}'
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
